@@ -221,6 +221,12 @@ jobs:
           for f in Engine/Source/Programs/Shared/EpicGames.Core/obj/Development/net10.0/ref/EpicGames.Core.dll Engine/Source/Programs/Shared/EpicGames.Core/obj/Development/net10.0/refint/EpicGames.Core.dll; do
             [ -f "$f" ] && echo "$(basename "$(dirname "$f")")/EpicGames.Core.dll $(stat -f %z "$f") 字节，开头 $(head -c 2 "$f" | xxd -p)"
           done
+          # UAT 自己的 .NET 工程也在这里先编好：第 29、30 次（M1 虚拟机 + 2026-11-23 映像）在打包步骤里编 UAT，连续 6 次写坏引用程序集
+          # （EpicGames.Core / Build / Serialization 的 ref/*.dll “PE image doesn't contain managed metadata”），而本步骤开头编 UBT 一直正常；
+          # 打包步骤的 UAT 套着 taskpolicy -d utility。这里不限流编一次，打包时 MSBuild 判为最新、不再重写
+          ( ./Engine/Build/BatchFiles/RunUAT.sh -List -utf8output ) > "$OUT/logs/uat-prebuild.log" 2>&1
+          echo "预编 UAT：退出码 $?"
+          grep -a -E "error CS[0-9]+|RunUAT ERROR" "$OUT/logs/uat-prebuild.log" | sed "s#$UE/##g" | head -5 | cut -c1-220
           bash "$GITHUB_WORKSPACE/.github/scripts/ubt-config.sh" 2
           ( while sleep 300; do
               P=$(grep -a -o -E '^\[[0-9]+/[0-9]+\]' "$OUT/logs/compile.log" 2>/dev/null | tail -1)
