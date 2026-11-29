@@ -49,6 +49,8 @@ public:
 	float GetSessionTimeRemaining() const { return SessionTimeRemaining; }
 	float GetSessionTime() const { return SessionTime; }
 	bool IsSessionFinished() const { return bSessionFinished; }
+	/** 比赛进度（米）=（圈 − 1）× 赛道长 + 沿赛道距离；发车位在起点线后面时为负（联机排名用） */
+	float GetRaceProgressM() const;
 	bool IsWrongWay() const { return bWrongWay; }
 
 private:

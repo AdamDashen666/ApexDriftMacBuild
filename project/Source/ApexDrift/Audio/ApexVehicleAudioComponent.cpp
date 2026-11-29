@@ -30,8 +30,17 @@ UAudioComponent* UApexVehicleAudioComponent::CreateLoopAudio(USoundWave* Wave, U
 		return nullptr;
 	}
 	AC->bAutoActivate = false;
-	AC->bAllowSpatialization = false;
+	AC->bAllowSpatialization = bSpatial;
 	AC->bIsUISound = false;
+	if (bSpatial)
+	{
+		AC->bOverrideAttenuation = true;
+		AC->AttenuationOverrides.bAttenuate = true;
+		AC->AttenuationOverrides.bSpatialize = true;
+		AC->AttenuationOverrides.AttenuationShape = EAttenuationShape::Sphere;
+		AC->AttenuationOverrides.AttenuationShapeExtents = FVector(900.0f, 0.0f, 0.0f);
+		AC->AttenuationOverrides.FalloffDistance = 12000.0f;
+	}
 	AC->SetSound(Wave);
 	AC->SetVolumeMultiplier(InitialVol);
 	AC->AttachToComponent(AttachTarget, FAttachmentTransformRules::KeepRelativeTransform);

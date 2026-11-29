@@ -9,6 +9,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Widgets/SLeafWidget.h"
+#include "Camera/PlayerCameraManager.h"
 
 using namespace ApexUI;
 
@@ -235,6 +236,7 @@ public:
 			PaintTrainHint(P, S);
 			PaintFps(P, S);
 			PaintCountdown(P, S);
+			PaintNet(P, S, L, Scale);
 			OutLayer = P.Finish();
 		}
 #if !UE_BUILD_SHIPPING
@@ -564,6 +566,20 @@ private:
 				P.Circle(C + D * (R - 1.0f), 4.0f, Paper());
 			}
 		}
+		// 联机：别人的车
+		if (PC.IsValid())
+		{
+			for (const FVector2D& Q : PC->GetNetMinimap())
+			{
+				const V2 D = (V2(Q) - Pl) * K;
+				const V2 Rr(D.X * Cs - D.Y * Sn, D.X * Sn + D.Y * Cs);
+				if (Rr.X * Rr.X + Rr.Y * Rr.Y < (RR - 4.0f) * (RR - 4.0f))
+				{
+					P.Circle(C + Rr, 7.0f, InkDeep());
+					P.Circle(C + Rr, 5.0f, Orange());
+				}
+			}
+		}
 		// 车标
 		const V2 Arrow[4] = { C + V2(0, -13), C + V2(10, 11), C + V2(0, 5), C + V2(-10, 11) };
 		P.Circle(C, 17.0f, InkDeep(0.35f));
@@ -838,6 +854,39 @@ private:
 		const FLinearColor C = Fps >= 115 ? Green() : (Fps >= 60 ? Gold() : Red());
 		TFpsCap.Draw(P, S.X - 44.0f, 54.0f, TextMid(), EApexH::Right, EApexV::Baseline);
 		TFps.Draw(P, S.X - 44.0f - TFpsCap.Size.X - 8.0f, 54.0f, C, EApexH::Right, EApexV::Baseline);
+	}
+
+	// =====================================================================
+	// 局域网联机：名次、别人车顶的名牌
+	// =====================================================================
+	void PaintNet(FApexPainter& P, const V2& S, const V2& LocalSize, float Scale) const
+	{
+		if (!PC.IsValid() || !PC->IsNetSession()) return;
+		const int32 Rank = PC->GetNetRank();
+		const int32 Cnt = PC->GetNetCount();
+		if (Rank > 0 && Mode == EApexGameModeType::Circuit3Laps && Cnt > 1)
+		{
+			const float W = P.Text(FString::Printf(TEXT("第 %d 名"), Rank), 52.0f, 262.0f, EApexFont::Display, 36.0f, Rank == 1 ? Gold() : Paper());
+			P.Text(FString::Printf(TEXT("/ %d"), Cnt), 52.0f + W + 12.0f, 266.0f, EApexFont::Num, 26.0f, TextMid());
+		}
+		int32 VX = 0, VY = 0;
+		PC->GetViewportSize(VX, VY);
+		if (VX <= 0) return;
+		const float K = (LocalSize.X / float(VX)) / Scale;   // 视口像素 -> 设计坐标
+		const FVector Cam = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+		for (const AApexDriftPlayerController::FNetTag& NT : PC->GetNetTags())
+		{
+			FVector2D Px;
+			if (!PC->ProjectWorldLocationToScreen(NT.WorldPos, Px, true)) continue;
+			const float Dist = float(FVector::Dist(Cam, NT.WorldPos)) * 0.01f;
+			if (Dist > 280.0f || Dist < 2.0f) continue;
+			const float A = FMath::Clamp(1.0f - (Dist - 170.0f) / 110.0f, 0.2f, 1.0f) * (NT.bGhost ? 0.55f : 1.0f);
+			const float Sz = FMath::Lerp(24.0f, 15.0f, FMath::Clamp(Dist / 200.0f, 0.0f, 1.0f));
+			const V2 Q(float(Px.X) * K, float(Px.Y) * K);
+			const float W = Measure(NT.Name, Font(EApexFont::BodyBold, Sz)).X;
+			P.Skew(FApexRect(Q.X - W * 0.5f - 14.0f, Q.Y - Sz * 0.78f, W + 28.0f, Sz * 1.56f), InkDeep(0.62f * A), 0.2f);
+			P.Text(NT.Name, Q.X, Q.Y, EApexFont::BodyBold, Sz, Paper(A), EApexH::Center);
+		}
 	}
 
 	void PaintCountdown(FApexPainter& P, const V2& S) const

@@ -57,7 +57,7 @@ tier_name() {
     0) echo "极速" ;;
     1) echo "均衡" ;;
     2) echo "高画质" ;;
-    3) echo "光追电影级" ;;
+    3) echo "电影级" ;;
   esac
 }
 

@@ -104,6 +104,34 @@ public:
 	void PlayMenuClickSound();
 	EApexGameState GetGameState() const { return CurrentGameState; }
 
+	// ---- 局域网联机（实现在 ApexDriftPlayerControllerNet.cpp，协议见 Tools/net/LAN_PROTOCOL.md）
+	void OpenLan();
+	void CloseLan();
+	bool IsLanOpen() const { return bLanOpen; }
+	bool IsNetSession() const;
+	bool IsNetHost() const;
+	/** 离开房间（房主 = 关房），回联机列表 */
+	void NetLeave();
+	/** 房主：结束这一局（比赛 / 自由驾驶），所有人回房间 */
+	void NetHostEndRound();
+	FString GetNetPlayerName() const;
+	void SetNetPlayerName(const FString& Name);
+	struct FNetTag
+	{
+		FString Name;
+		FVector WorldPos = FVector::ZeroVector;
+		int32 Slot = 0;
+		bool bGhost = false;
+	};
+	const TArray<FNetTag>& GetNetTags() const { return NetTags; }
+	const TArray<FVector2D>& GetNetMinimap() const { return NetMinimap; }
+	/** 联机比赛中自己的名次 / 参赛人数（不在联机比赛里为 0） */
+	int32 GetNetRank() const;
+	int32 GetNetCount() const;
+	bool IsNetFinishedLocal() const { return bNetFinished; }
+	/** 车已摆到发车位，在等其他人加载 */
+	bool IsNetWaitingLoad() const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
@@ -226,4 +254,40 @@ private:
 	bool bVerifyResetSucceeded = false;
 	int32 VerifySkidSegments = 0;
 	int32 VerifySmokeEmitted = 0;
+
+	// ---- 局域网联机
+	void TickNet(float Dt);
+	void NetUpdatePuppets(float Dt, bool bShow, bool bLocalGhost);
+	void NetDestroyPuppets();
+	FTransform NetGridTransform(int32 Slot) const;
+	void NetPlaceAtSlot(int32 Slot);
+	void NetBeginRun(bool bRace);
+	void NetLocalFinished();
+	void NetEnterRoom();
+	void TickNetAutomation(float Dt);
+	void TickVerifyLan();
+	void TickNetBot(float Dt);
+	void NetWriteTrace();
+
+	UPROPERTY()
+	TMap<int32, TObjectPtr<AApexDriftVehiclePawn>> Puppets;
+	UPROPERTY()
+	TObjectPtr<class UApexLanWidget> LanWidget;
+	bool bLanOpen = false;
+	bool bNetWasActive = false;
+	bool bNetPlaced = false;
+	bool bNetRunBegun = false;
+	bool bNetFinished = false;
+	bool bNetTraveling = false;
+	int32 NetRaceId = -1;
+	uint8 NetPhaseSeen = 255;
+	double NetGhostUntil = 0.0;
+	TArray<FNetTag> NetTags;
+	TArray<FVector2D> NetMinimap;
+	// 命令行自动化（-ApexNetHost / -ApexNetJoin / -ApexNetBot / -ApexNetLog）
+	bool bNetBot = false;
+	float NetBotSpeed = 190.0f;
+	double NetTraceT = 0.0;
+	TArray<FString> NetTrace;
+	float NetBotLastDist = -1.0f;
 };

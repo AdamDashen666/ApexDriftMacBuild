@@ -40,6 +40,8 @@ public:
 	// 各车的发动机音高与音量倍率
 	float EnginePitch = 1.0f;
 	float EngineGain = 1.0f;
+	/** 联机傀儡车：声音按距离衰减、有方位（本地车是贴耳的 2D 声）。要在 BeginPlay 之前设 */
+	bool bSpatial = false;
 
 	void TriggerBOVFlutter();
 	void TriggerExhaustBackfire();

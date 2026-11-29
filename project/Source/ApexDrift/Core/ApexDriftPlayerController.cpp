@@ -3,6 +3,7 @@
 #include "Core/ApexGraphicsSettingsManager.h"
 #include "Core/ApexKeyBindings.h"
 #include "Core/ApexGameInstance.h"
+#include "Net/ApexNetSession.h"
 #include "Core/ApexMapRegistry.h"
 #include "Core/ApexPaintRegistry.h"
 #include "Vehicle/ApexCarRegistry.h"
@@ -233,6 +234,13 @@ void AApexDriftPlayerController::BeginPlay()
 		}
 	}
 
+	if (IsNetSession())
+	{
+		// 联机会话跨关卡还在（换图加载完）：继续显示联机界面，由 TickNet 摆车、上报加载完成
+		bLanOpen = true;
+		UpdateWidgetVisibility();
+	}
+
 	if (FParse::Param(FCommandLine::Get(), TEXT("ApexVerifyGameplay")))
 	{
 		bVerifyGameplayMode = true;
@@ -322,6 +330,13 @@ void AApexDriftPlayerController::CreateWidgets()
 	{
 		FinishWidget->AddToViewport(12);
 	}
+
+	LanWidget = CreateWidget<UApexLanWidget>(this, UApexLanWidget::StaticClass());
+	if (LanWidget)
+	{
+		LanWidget->AddToViewport(6);
+		LanWidget->InitController(this, SaveData);
+	}
 }
 
 void AApexDriftPlayerController::UpdateWidgetVisibility()
@@ -333,7 +348,7 @@ void AApexDriftPlayerController::UpdateWidgetVisibility()
 	}
 	if (MainMenuWidget)
 	{
-		MainMenuWidget->SetVisibility((CurrentGameState == EApexGameState::MainMenu && !bInSettingsOverlay)
+		MainMenuWidget->SetVisibility((CurrentGameState == EApexGameState::MainMenu && !bInSettingsOverlay && !bLanOpen)
 			? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 		if (CurrentGameState == EApexGameState::MainMenu) MainMenuWidget->RefreshLabels();
 	}
@@ -349,8 +364,13 @@ void AApexDriftPlayerController::UpdateWidgetVisibility()
 	}
 	if (FinishWidget)
 	{
-		FinishWidget->SetVisibility((CurrentGameState == EApexGameState::Finished)
+		FinishWidget->SetVisibility((CurrentGameState == EApexGameState::Finished && !IsNetSession())
 			? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+	if (LanWidget)
+	{
+		const bool bLanVis = bLanOpen && !bInSettingsOverlay && (CurrentGameState == EApexGameState::MainMenu || CurrentGameState == EApexGameState::Finished);
+		LanWidget->SetVisibility(bLanVis ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	}
 
 	const bool bNeedCursor = (CurrentGameState != EApexGameState::Playing && CurrentGameState != EApexGameState::Countdown) || bInSettingsOverlay;
@@ -480,6 +500,19 @@ void AApexDriftPlayerController::PauseGame()
 	PlayMenuClickSound();
 	CurrentGameState = EApexGameState::Paused;
 	bInSettingsOverlay = false;
+	if (IsNetSession())
+	{
+		// 联机不能暂停世界：只打开菜单，车松油门踩刹车（计时照走），这期间算幽灵
+		if (VehiclePawn)
+		{
+			VehiclePawn->SetThrottleInput(0.0f);
+			VehiclePawn->SetSteeringInput(0.0f);
+			VehiclePawn->SetHandbrakeInput(false);
+			VehiclePawn->SetBrakeInput(1.0f);
+		}
+		UpdateWidgetVisibility();
+		return;
+	}
 	if (VehiclePawn) VehiclePawn->SetPausedState(true);
 	UGameplayStatics::SetGamePaused(GetWorld(), true);
 	UpdateWidgetVisibility();
@@ -496,6 +529,11 @@ void AApexDriftPlayerController::ResumeGame()
 	UGameplayStatics::SetGamePaused(GetWorld(), false);
 	if (VehiclePawn) VehiclePawn->SetPausedState(false);
 	CurrentGameState = (CountdownTimer > 0.0f) ? EApexGameState::Countdown : EApexGameState::Playing;
+	if (IsNetSession() && CurrentGameState == EApexGameState::Playing && VehiclePawn)
+	{
+		VehiclePawn->SetBrakeInput(0.0f);
+		VehiclePawn->SetControlsLocked(false);
+	}
 	UpdateWidgetVisibility();
 }
 
@@ -683,6 +721,7 @@ int32 AApexDriftPlayerController::CommitSessionRecord()
 
 void AApexDriftPlayerController::OnToggleAuto(const FInputActionValue&)
 {
+	if (IsNetSession()) return;   // 联机时没有自动漂移
 	if (VehiclePawn && (VehiclePawn->IsAutoRunning() || bAutoPending))
 	{
 		CancelAutoRun();
@@ -802,6 +841,11 @@ void AApexDriftPlayerController::PollDrivingInput()
 
 void AApexDriftPlayerController::FinishRaceSession()
 {
+	if (IsNetSession())
+	{
+		NetLocalFinished();
+		return;
+	}
 	CurrentGameState = EApexGameState::Finished;
 	if (VehiclePawn)
 	{
@@ -821,6 +865,9 @@ void AApexDriftPlayerController::Tick(float DeltaSeconds)
 
 	const float RealDelta = FMath::Clamp(static_cast<float>(FApp::GetDeltaTime()), 0.0005f, 0.25f);
 	SmoothedDelta = (SmoothedDelta <= 0.0f) ? RealDelta : FMath::Lerp(SmoothedDelta, RealDelta, 0.05f);
+
+	TickNetAutomation(DeltaSeconds);
+	TickNet(DeltaSeconds);
 
 	if (CurrentGameState == EApexGameState::Countdown)
 	{
@@ -858,6 +905,7 @@ void AApexDriftPlayerController::Tick(float DeltaSeconds)
 	PlayingTime = (CurrentGameState == EApexGameState::Playing || CurrentGameState == EApexGameState::Paused) ? PlayingTime + (CurrentGameState == EApexGameState::Playing ? DeltaSeconds : 0.0f) : 0.0f;
 	TickAutoRun();
 	PollDrivingInput();
+	if (bNetBot) TickNetBot(DeltaSeconds);
 
 	if (CurrentGameState == EApexGameState::Playing && VehiclePawn && VehiclePawn->DriftScoreComp)
 	{
@@ -1647,12 +1695,17 @@ void AApexDriftPlayerController::OnResetCar(const FInputActionValue&)
 {
 	if (!VehiclePawn || CurrentGameState != EApexGameState::Playing) return;
 	const double Now = FPlatformTime::Seconds();
+	if (IsNetSession())
+	{
+		NetGhostUntil = UApexNetSession::Now() + 3.0;   // 复位后 3 秒不和别人碰撞
+	}
 	if (IsFreeRoamMap() && Now - LastResetPress < 1.2)
 	{
-		// 训练场连按两次：回起点并复原所有道具
+		// 训练场连按两次：回起点并复原所有道具（联机时回自己的发车位）
 		LastResetPress = -10.0;
 		VehiclePawn->ResetToTrack();
-		PlaceVehicleAtStartGrid();
+		if (IsNetSession()) NetPlaceAtSlot(UApexNetSession::Get(this)->GetLocalSlot());
+		else PlaceVehicleAtStartGrid();
 		return;
 	}
 	LastResetPress = Now;

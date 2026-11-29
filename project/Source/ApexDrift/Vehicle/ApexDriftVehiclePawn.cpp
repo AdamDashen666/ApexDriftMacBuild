@@ -1,4 +1,5 @@
 #include "Vehicle/ApexDriftVehiclePawn.h"
+#include "Net/ApexNetTypes.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Vehicle/ApexCarRegistry.h"
 #include "Core/ApexDriftSaveGame.h"
@@ -15,6 +16,7 @@
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -406,6 +408,7 @@ void AApexDriftVehiclePawn::SetCar(int32 InCarIndex)
 	CarIndex = Idx;
 	bCarApplied = true;
 	ApplyCarVisuals();
+	UpdateNetColliderShape();
 	if (HasActorBegunPlay())
 	{
 		ApplyEngineTorque();
@@ -569,6 +572,256 @@ void AApexDriftVehiclePawn::BeginPlay()
 	SetShowroomOrbitMode(bShowroomOrbit);
 	const FApexWeatherSetup Setup = WeatherManager ? AApexWeatherManager::GetSetup(WeatherManager->MapId, WeatherManager->CurrentWeatherIndex) : FApexWeatherSetup();
 	SetHeadlightsEnabled(Setup.TrackLights > 0.3f);
+	if (bNetPuppet)
+	{
+		InitPuppet();
+	}
+}
+
+// =========================================================================
+// 局域网联机：傀儡车 / 本地车状态
+// =========================================================================
+
+void AApexDriftVehiclePawn::InitPuppet()
+{
+	bControlsLocked = true;
+	if (UChaosWheeledVehicleMovementComponent* Move = Cast<UChaosWheeledVehicleMovementComponent>(GetVehicleMovement()))
+	{
+		// 傀儡没有轮胎和发动机：不进 Chaos 车辆管理器
+		Move->SetComponentTickEnabled(false);
+		Move->Deactivate();
+		Move->UnregisterComponent();
+	}
+	if (USkeletalMeshComponent* M = GetMesh())
+	{
+		// 车身网格不模拟、不碰撞：不模拟物理的骨骼网格每帧是瞬移过去的，撞上去没有速度、引擎只能硬推开（会把车掀飞）
+		M->SetSimulatePhysics(false);
+		M->SetUseCCD(false);
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	// 另配一个和真车一样重、不受重力、只和车碰撞的碰撞盒，每帧按网络位置给它设速度
+	NetCollider = NewObject<UBoxComponent>(this, TEXT("NetCollider"));
+	if (NetCollider)
+	{
+		NetCollider->SetUsingAbsoluteLocation(true);
+		NetCollider->SetUsingAbsoluteRotation(true);
+		NetCollider->SetCollisionObjectType(ECC_Vehicle);
+		NetCollider->SetCollisionResponseToAllChannels(ECR_Ignore);
+		NetCollider->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Block);
+		NetCollider->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		NetCollider->RegisterComponent();
+		UpdateNetColliderShape();
+		NetCollider->SetWorldLocationAndRotation(GetActorTransform().TransformPosition(FVector(0.0f, 0.0f, NetColliderZ)), GetActorQuat());
+		NetCollider->SetSimulatePhysics(true);
+		NetCollider->SetEnableGravity(false);
+		NetCollider->SetMassOverrideInKg(NAME_None, 1380.0f, true);
+		NetCollider->SetLinearDamping(0.0f);
+		NetCollider->SetAngularDamping(0.0f);
+		NetCollider->SetUseCCD(true);
+		NetCollider->SetNotifyRigidBodyCollision(true);
+		// 车撞车基本不反弹
+		UPhysicalMaterial* PM = NewObject<UPhysicalMaterial>(this);
+		PM->Friction = 0.1f;
+		PM->StaticFriction = 0.1f;
+		PM->Restitution = 0.05f;
+		PM->bOverrideFrictionCombineMode = true;
+		PM->FrictionCombineMode = EFrictionCombineMode::Min;
+		PM->bOverrideRestitutionCombineMode = true;
+		PM->RestitutionCombineMode = EFrictionCombineMode::Min;
+		NetCollider->SetPhysMaterialOverride(PM);
+	}
+	for (UCameraComponent* C : { ChaseCamera.Get(), HoodCamera.Get(), BumperCamera.Get(), ShowroomCamera.Get(), CineCamera.Get() })
+	{
+		if (C) C->Deactivate();
+	}
+	if (ChaseSpringArm) ChaseSpringArm->SetComponentTickEnabled(false);
+	if (ShowroomSpringArm) ShowroomSpringArm->SetComponentTickEnabled(false);
+	if (DriftScoreComp) DriftScoreComp->SetComponentTickEnabled(false);
+}
+
+void AApexDriftVehiclePawn::ApplyPuppetFrame(const FApexNetSample& S, float Dt, bool bCollide, const FVector& CamLoc, float Wetness)
+{
+	const FApexNetCarState& L = S.Latest;
+	const FVector Target = S.Pos * 100.0;
+	const FVector Cur = GetActorLocation();
+	bool bJump = false;
+	if (!bPuppetInit || S.bTeleported || FVector::DistSquared(Cur, Target) > FMath::Square(1500.0f))
+	{
+		SetActorLocationAndRotation(Target, S.Rot, false, nullptr, ETeleportType::TeleportPhysics);
+		bPuppetInit = true;
+		bJump = true;
+	}
+	else
+	{
+		// 先按速度往前推，再把误差在约 0.07 秒内并过去：插值结果每帧都在走，稳定时误差为 0
+		const float K = 1.0f - FMath::Exp(-Dt * 14.0f);
+		const FVector Pred = Cur + S.Vel * 100.0 * Dt;
+		const FQuat Q = FQuat::Slerp(GetActorQuat(), S.Rot, 1.0f - FMath::Exp(-Dt * 18.0f));
+		SetActorLocationAndRotation(FMath::Lerp(Pred, Target, K), Q, false, nullptr, ETeleportType::None);
+	}
+	PuppetVel = S.Vel * 100.0;
+	if (NetCollider)
+	{
+		if (bCollide != bPuppetCollide)
+		{
+			bPuppetCollide = bCollide;
+			NetCollider->SetCollisionEnabled(bCollide ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+			bNetColliderSet = false;   // 切换碰撞会重建物理状态（速度清零），这一帧不算被撞
+		}
+		// 平时：网络速度做前馈 + 位置误差拉回（紧跟）。
+		// 被撞了（物理步后速度和上一帧设的差很多）：0.35 秒内当成一辆自由的车，只用软弹簧慢慢拉回，
+		// 这样撞击按两车等质量处理；要是一直硬拉，撞完下一帧又按原速度顶上去，等于质量无穷大（后车撞停、前车被推飞）。
+		const FVector Want = FTransform(S.Rot, Target).TransformPosition(FVector(0.0f, 0.0f, NetColliderZ));
+		const FVector Have = NetCollider->GetComponentLocation();
+		const FVector Act = NetCollider->GetPhysicsLinearVelocity();
+		if (bNetColliderSet && bPuppetCollide && FVector::DistSquared(Act, NetColliderVelSet) > FMath::Square(150.0f))
+		{
+			if (NetBumpT > 0.25f)
+			{
+				++NetBumps;
+				const FVector Dv = Act - NetColliderVelSet;
+				const float Hard = float(Dv.Size());
+				if (VehicleAudioComp && Hard > 300.0f) VehicleAudioComp->TriggerImpactSound(FMath::Clamp(Hard * 0.8f, 170.0f, 900.0f));
+				if (DriftVFXComp && Hard > 500.0f)
+				{
+					const FVector Dir = Dv.GetSafeNormal();
+					DriftVFXComp->EmitImpactSparks(Have - Dir * NetCollider->GetScaledBoxExtent().X, Dir, FMath::Clamp(Hard / 1500.0f, 0.3f, 1.0f));
+				}
+			}
+			NetBumpT = 0.0f;
+		}
+		NetBumpT += Dt;
+		FVector V;
+		if (bJump || FVector::DistSquared(Want, Have) > FMath::Square(600.0f))
+		{
+			NetCollider->SetWorldLocationAndRotation(Want, S.Rot, false, nullptr, ETeleportType::TeleportPhysics);
+			V = PuppetVel;
+		}
+		else
+		{
+			NetCollider->SetWorldRotation(S.Rot, false, nullptr, ETeleportType::TeleportPhysics);
+			const FVector Soft = Act + ((Want - Have) * 30.0f + (PuppetVel - Act) * 4.0f) * Dt;
+			const FVector Rigid = PuppetVel + (Want - Have) * 12.0f;
+			V = FMath::Lerp(Soft, Rigid, FMath::Clamp((NetBumpT - 0.35f) / 0.25f, 0.0f, 1.0f));
+		}
+		V = V.GetClampedToMaxSize(15000.0f);
+		NetCollider->SetPhysicsLinearVelocity(V);
+		NetCollider->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+		NetColliderVelSet = V;
+		bNetColliderSet = true;
+	}
+
+	const FApexCarGeometry& Geo = Car().Geo;
+	const FTransform Xf = GetActorTransform();
+	const FVector VL = Xf.InverseTransformVectorNoScale(PuppetVel);
+	const float SpeedKmh = PuppetVel.Size() * 0.036f;
+	for (int32 i = 0; i < FMath::Min(4, WheelPivots.Num()); ++i)
+	{
+		if (!WheelPivots[i]) continue;
+		WheelPivots[i]->SetRelativeLocationAndRotation(Geo.Wheel[i], FRotator(0.0f, i < 2 ? L.SteerDeg : 0.0f, 0.0f));
+		const float R = FMath::Max(i < 2 ? Geo.RadiusF : Geo.RadiusR, 10.0f);
+		PuppetSpin[i] = FMath::Fmod(PuppetSpin[i] + float(VL.X) * Dt / R * 57.29578f, 360.0f);
+		if (WheelMeshes.IsValidIndex(i) && WheelMeshes[i])
+		{
+			const bool bLeft = (i % 2 == 0);
+			WheelMeshes[i]->SetRelativeRotation(FQuat(FVector::RightVector, FMath::DegreesToRadians(-PuppetSpin[i])) * FQuat(FVector::UpVector, bLeft ? PI : 0.0f));
+		}
+	}
+
+	RawBrake = L.Has(ApexNet::FBrake) ? 1.0f : 0.0f;
+	bRawHandbrake = L.Has(ApexNet::FHand);
+	RawThrottle = L.Throttle;
+	Telemetry.Gear = L.Gear;
+	Telemetry.SpeedKmh = SpeedKmh;
+	Telemetry.EngineRPM = float(L.Rpm);
+	if (bHeadlightsOn != L.Has(ApexNet::FLights)) SetHeadlightsEnabled(L.Has(ApexNet::FLights));
+	UpdateLightsAndMaterials(Dt, SpeedKmh);
+
+	const bool bSmoke = L.Has(ApexNet::FSmoke) && L.Has(ApexNet::FGrounded) && SpeedKmh > 12.0f;
+	if (DriftVFXComp)
+	{
+		PuppetSmokeT += Dt;
+		if (bSmoke && PuppetSmokeT >= FMath::Lerp(0.07f, 0.03f, L.Skid))
+		{
+			PuppetSmokeT = 0.0f;
+			for (int32 i = 2; i < 4; ++i)
+			{
+				const FVector W = Geo.Wheel[i];
+				DriftVFXComp->EmitTireSmoke(Xf.TransformPosition(FVector(W.X, W.Y, W.Z - Geo.RadiusR)), PuppetVel, FMath::Max(L.Skid, 0.3f));
+			}
+		}
+		DriftVFXComp->UpdateParticles(Dt, CamLoc);
+	}
+	if (SkidmarkManager && PrevWheelContacts.Num() >= 4 && PrevWheelSkidding.Num() >= 4)
+	{
+		for (int32 i = 2; i < 4; ++i)
+		{
+			const int32 SlotId = 4 + FMath::Clamp(PuppetSlot, 0, 7) * 4 + i;
+			const FVector W = Geo.Wheel[i];
+			const FVector Contact = Xf.TransformPosition(FVector(W.X, W.Y, W.Z - Geo.RadiusR + 2.0f));
+			if (bSmoke && SpeedKmh > 14.0f && !bJump)
+			{
+				const bool bFar = FVector::DistSquared(PrevWheelContacts[i], Contact) > FMath::Square(14.0f);
+				if (PrevWheelSkidding[i] && bFar)
+				{
+					SkidmarkManager->AddSkidSegment(SlotId, PrevWheelContacts[i], Contact, Xf.GetRotation().GetUpVector(),
+						FMath::Clamp(Geo.WidthR * 0.6f, 11.0f, 22.0f), FMath::Clamp(L.Skid * 0.92f, 0.25f, 0.92f));
+				}
+				if (!PrevWheelSkidding[i] || bFar) PrevWheelContacts[i] = Contact;
+				PrevWheelSkidding[i] = true;
+			}
+			else
+			{
+				if (PrevWheelSkidding[i]) SkidmarkManager->BreakWheelTrail(SlotId);
+				PrevWheelSkidding[i] = false;
+			}
+		}
+	}
+
+	if (VehicleAudioComp)
+	{
+		VehicleAudioComp->EnginePitch = Car().SoundPitch;
+		VehicleAudioComp->EngineGain = Car().SoundVolume * 0.85f;
+		VehicleAudioComp->UpdateVehicleAudio(Dt, float(FMath::Max(L.Rpm, 900)), L.Throttle, SpeedKmh, bSmoke ? L.Skid : 0.0f, Wetness, false, 0.0f, false);
+	}
+}
+
+void AApexDriftVehiclePawn::UpdateNetColliderShape()
+{
+	if (!NetCollider) return;
+	const FApexCarGeometry& G = Car().Geo;
+	// 车身盒：离地 22cm 起（不蹭地面），高到车顶下一点
+	const float H = FMath::Clamp(G.Height - 30.0f, 60.0f, 140.0f);
+	NetCollider->SetBoxExtent(FVector(FMath::Max(G.Length, 380.0f) * 0.5f - 6.0f, FMath::Max(G.Width, 170.0f) * 0.5f - 6.0f, H * 0.5f));
+	NetColliderZ = 22.0f + H * 0.5f;
+}
+
+void AApexDriftVehiclePawn::FillNetState(FApexNetCarState& Out) const
+{
+	Out.Pos = GetActorLocation() * 0.01;
+	Out.Fwd = GetActorForwardVector();
+	Out.Up = GetActorUpVector();
+	Out.Vel = GetVelocity() * 0.01;
+	const USkeletalMeshComponent* M = GetMesh();
+	Out.YawRate = M ? FMath::DegreesToRadians(float(M->GetPhysicsAngularVelocityInDegrees().Z)) : 0.0f;
+	float Steer = 0.0f;
+	if (const UChaosWheeledVehicleMovementComponent* Move = Cast<UChaosWheeledVehicleMovementComponent>(GetVehicleMovement()))
+	{
+		if (Move->Wheels.Num() > 0 && Move->Wheels[0]) Steer = Move->Wheels[0]->GetSteerAngle();
+	}
+	Out.SteerDeg = Steer;
+	Out.Throttle = FMath::Clamp(RawThrottle, 0.0f, 1.0f);
+	Out.Rpm = FMath::RoundToInt(Telemetry.EngineRPM);
+	Out.Gear = Telemetry.Gear;
+	Out.Skid = FMath::Clamp(LastSkid, 0.0f, 1.0f);
+	uint8 F = 0;
+	if (bHeadlightsOn) F |= ApexNet::FLights;
+	if (RawBrake > 0.08f || bRawHandbrake) F |= ApexNet::FBrake;
+	if (bRawHandbrake) F |= ApexNet::FHand;
+	if (LastSkid > 0.14f && Telemetry.SpeedKmh > 12.0f) F |= ApexNet::FSmoke;
+	if (Telemetry.Gear < 0) F |= ApexNet::FReverse;
+	if (bLastGrounded) F |= ApexNet::FGrounded;
+	Out.Flags = F;
 }
 
 void AApexDriftVehiclePawn::SetupVisualMaterials()
@@ -956,6 +1209,24 @@ void AApexDriftVehiclePawn::ResetToTrack()
 
 void AApexDriftVehiclePawn::OnChassisHit(UPrimitiveComponent*, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
 {
+	if (const AApexDriftVehiclePawn* Other = Cast<AApexDriftVehiclePawn>(OtherActor))
+	{
+		if (Other->bNetPuppet && !bNetPuppet && GetMesh())
+		{
+			// 撞到别人的车（碰撞盒和真车一样重，物理引擎按等质量处理）：出声、火花，重撞断连击
+			++NetPuppetHits;
+			const float Sp = NormalImpulse.Size() / FMath::Max(500.0f, GetMesh()->GetMass());
+			const float TNow = GetWorld()->GetTimeSeconds();
+			if (Sp > 90.0f && TNow - LastPropHitTime > 0.12)
+			{
+				LastPropHitTime = TNow;
+				if (VehicleAudioComp) VehicleAudioComp->TriggerImpactSound(FMath::Clamp(Sp * 1.5f, 170.0f, 900.0f));
+				if (DriftVFXComp && Sp > 250.0f) DriftVFXComp->EmitImpactSparks(Hit.ImpactPoint, Hit.ImpactNormal, FMath::Clamp(Sp / 900.0f, 0.3f, 1.0f));
+				if (DriftScoreComp && Sp > 450.0f && !bControlsLocked) DriftScoreComp->NotifyWallImpact(Sp);
+			}
+		}
+		return;
+	}
 	if (bControlsLocked || !GetMesh())
 	{
 		return;
@@ -1002,6 +1273,10 @@ void AApexDriftVehiclePawn::OnChassisHit(UPrimitiveComponent*, AActor* OtherActo
 void AApexDriftVehiclePawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bNetPuppet)
+	{
+		return;   // 傀儡车由 PlayerController 每帧调 ApplyPuppetFrame 驱动
+	}
 
 	UChaosWheeledVehicleMovementComponent* Move = Cast<UChaosWheeledVehicleMovementComponent>(GetVehicleMovement());
 	if (!Move)
@@ -1069,6 +1344,8 @@ void AApexDriftVehiclePawn::Tick(float DeltaSeconds)
 	bool bOnCurb = false;
 	UpdateVFXAndSkidmarks(DeltaSeconds, MaxSkidIntensity, bOnCurb);
 	UpdateLightsAndMaterials(DeltaSeconds, SpeedKmh);
+	LastSkid = MaxSkidIntensity;
+	bLastGrounded = bGrounded;
 
 	if (DriftScoreComp)
 	{

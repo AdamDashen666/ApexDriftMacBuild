@@ -247,6 +247,7 @@ SApexMainMenu::FLayout SApexMainMenu::Layout(const FVector2f& S) const
 		L.Nav[i] = FApexRect(NX, 28.0f, NavW[i] - 10.0f, 46.0f);
 	}
 	L.Auto = FApexRect(NX - 190.0f, 28.0f, 176.0f, 46.0f);
+	L.Lan = FApexRect(L.Auto.X - 206.0f, 28.0f, 192.0f, 46.0f);
 	L.Preview = FApexRect(L.X0 + 10.0f, FMath::Min(L.DockY - 110.0f, 486.0f), 214.0f, 52.0f);
 	L.CarPanel = FApexRect(L.X1 - 336.0f, 138.0f, 336.0f, 440.0f);
 	L.CarPrev = FApexRect(L.CarPanel.X + 6.0f, L.CarPanel.B() - 56.0f, 156.0f, 54.0f);
@@ -289,6 +290,7 @@ void SApexMainMenu::BuildItems(const FVector2f& S)
 		Put(IdPreview, L.Preview);
 	}
 	Put(IdAuto, L.Auto);
+	Put(IdLan, L.Lan);
 	Put(IdCarPrev, L.CarPrev);
 	Put(IdCarNext, L.CarNext);
 	Put(IdStart, L.Start);
@@ -335,6 +337,9 @@ void SApexMainMenu::OnActivate(int32 Id, const FVector2f& LocalPos, bool bMouse)
 		break;
 	case IdAuto:
 		if (PC.IsValid()) PC->StartAutoRunOnMap(SelMap);
+		break;
+	case IdLan:
+		if (PC.IsValid()) PC->OpenLan();
 		break;
 	case IdCarPrev:
 		StepCar(-1);
@@ -490,6 +495,17 @@ void SApexMainMenu::PaintTop(FApexPainter& P, const FVector2f& S, const FLayout&
 		Icon(P, EApexIcon::Play, FVector2f(R.CX() - W * 0.5f - 12.0f, R.CY()), 18.0f, Ink(), 2.4f);
 		P.Text(TEXT("自动漂移"), R.CX() - W * 0.5f + 10.0f, R.CY(), EApexFont::Display, 22.0f, Ink());
 		if (IsFocused(IdAuto)) FocusRing(P, R, Slant, 5.0f);
+	}
+	{
+		// 局域网联机
+		const FApexRect& R = L.Lan;
+		const float H = HoverOf(IdLan);
+		P.Skew(R, Mix(Paper(0.12f), Paper(0.96f), H));
+		P.StrokeSkew(R, 1.5f, Mix(WithA(Accent, 0.9f), Paper(0.9f), H));
+		const FLinearColor C = Mix(TextHi(), Ink(), H);
+		const float W = Measure(TEXT("局域网联机"), Font(EApexFont::Display, 22.0f)).X;
+		P.Text(TEXT("局域网联机"), R.CX() - W * 0.5f, R.CY(), EApexFont::Display, 22.0f, C);
+		if (IsFocused(IdLan)) FocusRing(P, R, Slant, 5.0f);
 	}
 	static const TCHAR* NavZh[3] = { TEXT("设置"), TEXT("操作说明"), TEXT("退出") };
 	static const EApexIcon NavIc[3] = { EApexIcon::Gear, EApexIcon::Pad, EApexIcon::Exit };
@@ -898,11 +914,16 @@ void SApexPauseMenu::OnActivate(int32 Id, const FVector2f& LocalPos, bool bMouse
 	{
 	case IdResume: PC->ResumeGame(); break;
 	case IdReset: PC->ResetVehicleToTrack(); PC->ResumeGame(); break;
-	case IdRestart: PC->RestartCurrentRace(); break;
+	case IdRestart:
+		if (!PC->IsNetSession()) PC->RestartCurrentRace();
+		else if (PC->IsNetHost()) PC->NetHostEndRound();
+		break;
 	case IdSettings: PC->OpenSettingsMenu(); break;
 	case IdControls: Click(); bControls = true; FocusId = IdCloseControls; break;
 	case IdCloseControls: Click(); bControls = false; FocusId = IdControls; break;
-	case IdMenu: PC->ReturnToMainMenu(); break;
+	case IdMenu:
+		if (PC->IsNetSession()) PC->NetLeave(); else PC->ReturnToMainMenu();
+		break;
 	default: break;
 	}
 }
@@ -950,9 +971,13 @@ void SApexPauseMenu::PaintScreen(FApexPainter& P, const FVector2f& S) const
 	P.Text(TEXT("暂停"), X0 - 6.0f, 310.0f, EApexFont::Display, 132.0f, TextHi(), EApexH::Left, EApexV::Baseline, 20);
 
 	struct FEntry { const TCHAR* Zh; EApexIcon I; };
-	static const FEntry E[6] = {
-		{ TEXT("继续驾驶"), EApexIcon::Play }, { TEXT("复位到赛道"), EApexIcon::Reset }, { TEXT("重新开始"), EApexIcon::Restart },
-		{ TEXT("设置"), EApexIcon::Gear }, { TEXT("操作说明"), EApexIcon::Pad }, { TEXT("返回主菜单"), EApexIcon::Home },
+	// 联机中：“重新开始”换成房主的“结束本局”，“返回主菜单”换成“离开房间”
+	const bool bNet = PC.IsValid() && PC->IsNetSession();
+	const bool bNetHost = bNet && PC->IsNetHost();
+	const FEntry E[6] = {
+		{ TEXT("继续驾驶"), EApexIcon::Play }, { TEXT("复位到赛道"), EApexIcon::Reset },
+		{ bNet ? (bNetHost ? TEXT("结束本局，回房间") : TEXT("联机中不能重开")) : TEXT("重新开始"), EApexIcon::Restart },
+		{ TEXT("设置"), EApexIcon::Gear }, { TEXT("操作说明"), EApexIcon::Pad }, { bNet ? TEXT("离开房间") : TEXT("返回主菜单"), EApexIcon::Home },
 	};
 	for (int32 i = 0; i < 6; ++i)
 	{
@@ -1094,7 +1119,9 @@ void SApexFinish::OnActivate(int32 Id, const FVector2f& LocalPos, bool bMouse)
 	{
 	case IdRetry: PC->RestartCurrentRace(); break;
 	case IdChangeMap: GFocusMapsOnNextMenu = true; PC->ReturnToMainMenu(); break;
-	case IdMenu: PC->ReturnToMainMenu(); break;
+	case IdMenu:
+		if (PC->IsNetSession()) PC->NetLeave(); else PC->ReturnToMainMenu();
+		break;
 	default: break;
 	}
 }

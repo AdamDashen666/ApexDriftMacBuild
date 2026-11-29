@@ -51,6 +51,21 @@ void UApexDriftScoreComponent::ResetSession(EApexGameModeType ModeType, AApexTra
 	CalloutTimer = 0.0f;
 }
 
+float UApexDriftScoreComponent::GetRaceProgressM() const
+{
+	if (!TrackActor)
+	{
+		return 0.0f;
+	}
+	const float TrackLen = FMath::Max(1000.0f, TrackActor->GetTrackLength());
+	float D = LastTrackDistance;
+	if (!bPassedHalfTrack && D > TrackLen * 0.75f)
+	{
+		D -= TrackLen;   // 还没过半圈却在赛道末段：在起点线后面（刚发车）
+	}
+	return ((CurrentLap - 1) * TrackLen + D) * 0.01f;
+}
+
 void UApexDriftScoreComponent::SetCallout(const FString& Text, float Duration)
 {
 	CalloutText = Text;

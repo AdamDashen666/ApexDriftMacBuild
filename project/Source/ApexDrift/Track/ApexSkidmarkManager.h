@@ -36,7 +36,7 @@ protected:
 
 private:
 	static constexpr int32 MaxSegments = 2400;
-	static constexpr int32 NumWheelSlots = 4;
+	static constexpr int32 NumWheelSlots = 36;   // 本地车 0..3，联机傀儡车 4 + 槽 × 4
 
 	UPROPERTY()
 	TObjectPtr<UInstancedStaticMeshComponent> SkidBatch;

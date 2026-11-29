@@ -156,6 +156,17 @@ public:
 	bool RecentlyHitWall() const { return WallAssistTimer > 0.0f; }   // 0.45 秒内撞过墙（跑分统计用）
 	float GetRawSteering() const { return RawSteering; }
 
+	// ---- 局域网联机
+	/** 别人的车：不模拟物理（运动学碰撞体），位置 / 灯 / 烟 / 声音都由网络数据驱动。生成时在 BeginPlay 之前设 */
+	bool bNetPuppet = false;
+	int32 PuppetSlot = 0;
+	/** 本地车撞到傀儡车的次数（测试统计） */
+	int32 NetPuppetHits = 0;
+	/** 傀儡车每帧：插值后的状态、要不要和本地车碰撞、本地镜头位置（烟雾排序用） */
+	void ApplyPuppetFrame(const struct FApexNetSample& S, float Dt, bool bCollide, const FVector& CamLoc, float Wetness);
+	/** 本地车的网络状态（位置、速度、灯、转速、打滑…；圈数和幽灵位由 PlayerController 填） */
+	void FillNetState(struct FApexNetCarState& Out) const;
+
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
@@ -311,4 +322,25 @@ private:
 
 	TArray<FVector> PrevWheelContacts;
 	TArray<bool> PrevWheelSkidding;
+
+	// 联机
+	void InitPuppet();
+	void UpdateNetColliderShape();
+	UPROPERTY()
+	TObjectPtr<class UBoxComponent> NetCollider;
+	float NetColliderZ = 70.0f;
+	FVector NetColliderVelSet = FVector::ZeroVector;
+	bool bNetColliderSet = false;
+	float NetBumpT = 10.0f;
+public:
+	/** 傀儡车被撞的次数（测试统计） */
+	int32 NetBumps = 0;
+private:
+	float LastSkid = 0.0f;
+	bool bLastGrounded = true;
+	bool bPuppetInit = false;
+	bool bPuppetCollide = true;
+	float PuppetSpin[4] = { 0, 0, 0, 0 };
+	float PuppetSmokeT = 0.0f;
+	FVector PuppetVel = FVector::ZeroVector;
 };

@@ -11,7 +11,7 @@ public:
 	{
 		IdMap0 = 10, IdMode0 = 20, IdWeather0 = 30, IdPaint0 = 40,
 		IdStart = 60, IdPreview = 61, IdCarPrev = 62, IdCarNext = 63,
-		IdNavSettings = 70, IdNavControls = 71, IdNavQuit = 72, IdAuto = 73,
+		IdNavSettings = 70, IdNavControls = 71, IdNavQuit = 72, IdAuto = 73, IdLan = 74,
 		IdCloseControls = 80, IdQuitYes = 90, IdQuitNo = 91,
 	};
 
@@ -50,6 +50,7 @@ private:
 		FApexRect Preview;
 		FApexRect CarPanel, CarPrev, CarNext;
 		FApexRect Auto;
+		FApexRect Lan;
 	};
 	FLayout Layout(const FVector2f& S) const;
 	int32 CurrentMap() const;

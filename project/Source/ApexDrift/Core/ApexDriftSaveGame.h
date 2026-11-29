@@ -108,6 +108,10 @@ public:
 	UPROPERTY()
 	TMap<FName, FKey> KeyBinds;
 
+	/** 局域网联机显示的名字（空 = 第一次进联机时自动起一个） */
+	UPROPERTY()
+	FString NetPlayerName;
+
 	int32 GetWeatherForMap(FName MapId) const
 	{
 		const int32* V = MapWeather.Find(MapId);

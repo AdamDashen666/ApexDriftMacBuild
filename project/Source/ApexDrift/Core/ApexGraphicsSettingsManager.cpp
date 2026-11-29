@@ -89,7 +89,11 @@ FString FApexGraphicsSettingsManager::GetTierLabel(EApexGraphicsTier Tier)
 	case EApexGraphicsTier::Performance: return TEXT("极速");
 	case EApexGraphicsTier::Balanced:    return TEXT("均衡（推荐）");
 	case EApexGraphicsTier::Quality:     return TEXT("高画质");
+#if PLATFORM_MAC
+	case EApexGraphicsTier::Cinematic:   return TEXT("电影级");      // Mac 版没有硬件光线追踪
+#else
 	case EApexGraphicsTier::Cinematic:   return TEXT("光追电影级");
+#endif
 	default:                             return TEXT("均衡（推荐）");
 	}
 }

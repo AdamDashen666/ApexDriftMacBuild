@@ -243,6 +243,11 @@ bool SApexScreen::Navigate(int32 DX, int32 DY)
 	return false;
 }
 
+FReply SApexScreen::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent)
+{
+	return OnTextChar(InCharacterEvent.GetCharacter()) ? FReply::Handled() : FReply::Unhandled();
+}
+
 FReply SApexScreen::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();

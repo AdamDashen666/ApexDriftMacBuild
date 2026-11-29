@@ -47,6 +47,7 @@ public:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent) override;
 	virtual FReply OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InEvent) override;
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override { return OnMouseButtonDown(MyGeometry, MouseEvent); }
@@ -79,6 +80,8 @@ protected:
 	virtual bool OnBack() { return false; }
 	/** 改键等待按键时，在导航之前拿到原始按键；返回 true 表示已处理 */
 	virtual bool OnCaptureKey(const FKey& Key, bool bRepeat) { return false; }
+	/** 文字输入（联机改名 / 输入 IP）：返回 true 表示已处理 */
+	virtual bool OnTextChar(TCHAR C) { return false; }
 	/** Esc/P/Start 以外的菜单键；Start 默认等同 OnMenuKey */
 	virtual bool OnMenuKey() { return false; }
 	virtual bool OnShoulder(int32 Dir) { return false; }

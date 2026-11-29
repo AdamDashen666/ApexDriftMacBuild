@@ -1,6 +1,7 @@
 #include "UI/ApexMenuWidgets.h"
 #include "UI/ApexMenuScreens.h"
 #include "UI/ApexSettingsScreen.h"
+#include "UI/ApexLanScreen.h"
 #include "Core/ApexDriftPlayerController.h"
 #include "Core/ApexDriftSaveGame.h"
 
@@ -185,6 +186,55 @@ TSharedRef<SWidget> UApexFinishWidget::RebuildWidget()
 }
 
 void UApexFinishWidget::ReleaseSlateResources(bool bReleaseChildren)
+{
+	Super::ReleaseSlateResources(bReleaseChildren);
+	Screen.Reset();
+}
+
+// =========================================================================
+// 局域网联机
+// =========================================================================
+
+void UApexLanWidget::InitController(AApexDriftPlayerController* InPC, UApexDriftSaveGame* InSave)
+{
+	OwnerPC = InPC;
+	SaveData = InSave;
+	if (Screen.IsValid())
+	{
+		Screen->SetPlayer(InPC, InSave);
+	}
+}
+
+void UApexLanWidget::ShowMessage(const FString& Text)
+{
+	if (Screen.IsValid()) Screen->ShowMessage(Text);
+	else PendingMessage = Text;
+}
+
+void UApexLanWidget::SetVisibility(ESlateVisibility InVisibility)
+{
+	const bool bWasVisible = IsVisible();
+	Super::SetVisibility(InVisibility);
+	const bool bNowVisible = (InVisibility != ESlateVisibility::Collapsed && InVisibility != ESlateVisibility::Hidden);
+	if (bWasVisible != bNowVisible) NotifyScreen(Screen.Get(), InVisibility);
+}
+
+SApexScreen* UApexLanWidget::GetScreen() const { return Screen.Get(); }
+
+TSharedRef<SWidget> UApexLanWidget::RebuildWidget()
+{
+	Screen = SNew(SApexLanScreen);
+	Screen->SetPlayer(OwnerPC, SaveData);
+	if (!PendingMessage.IsEmpty())
+	{
+		Screen->ShowMessage(PendingMessage);
+		PendingMessage.Reset();
+	}
+	NotifyScreen(Screen.Get(), GetVisibility());
+	return Screen.ToSharedRef();
+}
+
+void UApexLanWidget::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
 	Screen.Reset();

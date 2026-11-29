@@ -27,7 +27,10 @@ public class ApexDrift : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"AudioExtensions",
-			"Chaos"
+			"Chaos",
+			"Sockets",
+			"Networking",
+			"Json"
 		});
 
 		PublicIncludePaths.AddRange(new string[] {
@@ -37,7 +40,8 @@ public class ApexDrift : ModuleRules
 			"ApexDrift/Gameplay",
 			"ApexDrift/Audio",
 			"ApexDrift/Core",
-			"ApexDrift/UI"
+			"ApexDrift/UI",
+			"ApexDrift/Net"
 		});
 	}
 }
