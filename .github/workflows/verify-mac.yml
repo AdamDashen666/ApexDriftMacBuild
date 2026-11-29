@@ -52,6 +52,13 @@ jobs:
           for f in "$OUT"/verify/mac_*_auto.txt; do [ -f "$f" ] && { echo "== $(basename "$f")"; head -15 "$f"; }; done
           for f in "$OUT"/verify/mac_*.json; do [ -f "$f" ] && { echo "== $(basename "$f")"; head -4 "$f"; }; done
           find ~/Library/Logs/DiagnosticReports -name "*ApexDrift*" -exec cp {} "$OUT/verify/" \; 2>/dev/null || true
+          # Mac Shipping 现在写日志（玩家闪退时要发回来）：确认文件在，公开日志只打行数和报错行数，全文进私有仓库
+          if ls ~/Library/Logs/ApexDrift/*.log >/dev/null 2>&1; then
+            mkdir -p "$OUT/verify/uelogs"; cp ~/Library/Logs/ApexDrift/*.log "$OUT/verify/uelogs/"
+            for f in "$OUT"/verify/uelogs/*.log; do echo "日志 $(basename "$f")：$(wc -l < "$f" | tr -d ' ') 行，Error 行 $(grep -c "Error:" "$f")，Fatal 行 $(grep -c "Fatal" "$f")"; done
+          else
+            echo "::warning::~/Library/Logs/ApexDrift 下没有日志（程序太旧，或 Shipping 日志没打开）"
+          fi
           # 构建机是全新的：跑分模式不该写出存档
           if find ~/Library -name "ApexDriftProfile_v2.sav" 2>/dev/null | grep -q .; then echo "::warning::跑分写了存档"; else echo "跑分没有写存档"; fi
 

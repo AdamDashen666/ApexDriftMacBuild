@@ -133,6 +133,10 @@ jobs:
           gh release download cooked-mac -R "$PRIVATE_REPO" -D "$RUNNER_TEMP/cooked" -p 'cooked-mac.tgz.part*'
           cat "$RUNNER_TEMP"/cooked/cooked-mac.tgz.part* | tar -xzf - -C "$PROJ"
           rm -rf "$RUNNER_TEMP/cooked"
+          # 工程不再用 SM6 时（M5 真机上 SM6 建管线闪退过，见工程 DefaultEngine.ini），去掉旧烘焙里的 SM6 着色器库，不进包
+          if ! grep -q "^+TargetedRHIs=SF_METAL_SM6" "$PROJ/Config/DefaultEngine.ini"; then
+            echo "去掉 SM6 着色器文件：$(find "$PROJ/Saved/Cooked/Mac" -iname "*metal_sm6*" -print -delete | wc -l | tr -d ' ') 个"
+          fi
           ls "$PROJ/Saved/Cooked/Mac/ApexDrift/Content/Maps" | grep umap; du -sh "$PROJ/Saved/Cooked/Mac"
 
       # 编译中间文件放在磁盘映像（sparseimage）里缓存，用时挂载到原位置：存 / 取缓存只读写一个大文件。
@@ -385,11 +389,12 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP"
           BIN="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
           lipo -archs "$BIN"; du -sh "$APP"
-          # 检查：App 信息、图标、两套 Metal 着色器（SM6 给 M2+ 且 macOS 15+，SM5 给 M1 或 macOS 14）
+          # 检查：App 信息、图标、工程配置里要的 Metal 着色器（现在只有 SM5）
           plutil -p "$APP/Contents/Info.plist" | grep -E "CFBundle(DisplayName|Name|Identifier|ShortVersionString|IconName|IconFile)|NSHighResolutionCapable|LSApplicationCategoryType|LSMinimumSystemVersion" || true
           ls "$APP/Contents/Resources" | grep -i -E "\.icns$|Assets\.car" || echo "::warning::没找到图标资源"
           find "$APP" \( -name "*.metallib" -o -name "*.metalmap" \) -exec ls -la {} \; | awk '{print $5, $NF}' | sed "s#.*/Contents/#Contents/#"
-          for sm in sm5 sm6; do find "$APP" -iname "*metal_${sm}*" | grep -q . && echo "着色器 ${sm}：有" || echo "::warning::包里没找到 ${sm} 的着色器库文件（也可能打进了 pak）"; done
+          for sm in $(grep -o "^+TargetedRHIs=SF_METAL_SM[0-9]" "$PROJ/Config/DefaultEngine.ini" | sed 's/.*SF_METAL_//' | tr 'A-Z' 'a-z'); do find "$APP" -iname "*metal_${sm}*" | grep -q . && echo "着色器 ${sm}：有" || echo "::warning::包里没找到 ${sm} 的着色器库文件（也可能打进了 pak）"; done
+          grep -q "^+TargetedRHIs=SF_METAL_SM6" "$PROJ/Config/DefaultEngine.ini" || { find "$APP" -iname "*metal_sm6*" | grep -q . && echo "::warning::配置不用 SM6，包里却还有 SM6 着色器文件" || echo "包里没有 SM6 着色器（符合配置）"; }
           cp "$PROJ/CREDITS.txt" "$STAGE/"
           cp mac/*.txt mac/*.command "$STAGE/"
           chmod +x "$STAGE"/*.command

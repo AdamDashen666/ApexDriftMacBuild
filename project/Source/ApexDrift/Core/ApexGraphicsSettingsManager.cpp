@@ -100,7 +100,7 @@ FString FApexGraphicsSettingsManager::GetTierDescription(EApexGraphicsTier Tier)
 	{
 #if PLATFORM_MAC
 	case EApexGraphicsTier::Performance: return TEXT("关闭全局光照追踪，保留高质量贴图与阴影。M1、M2 等基础款芯片推荐。");
-	case EApexGraphicsTier::Cinematic:   return TEXT("开启光线追踪（M3 及以后的芯片有硬件加速，更早的芯片会很慢），用于截图与欣赏。");
+	case EApexGraphicsTier::Cinematic:   return TEXT("最高精度的全局光照与反射、最远的细节（Mac 版暂时没有硬件光线追踪），用于截图与欣赏。");
 #else
 	case EApexGraphicsTier::Performance: return TEXT("关闭全局光照追踪，保留高质量贴图与阴影。适合 165–240Hz 竞速。");
 	case EApexGraphicsTier::Cinematic:   return TEXT("硬件光线追踪全开，用于截图与欣赏，帧率会明显降低。");

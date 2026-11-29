@@ -101,6 +101,9 @@ find "$HOME/Library" -path "*ApexDrift*" -name "macperf_*" -type f -newer "$MARK
   cp "$f" "$OUT/"
 done
 find "$HOME/Library/Logs/DiagnosticReports" -name "*ApexDrift*" -newer "$MARK" -exec cp {} "$OUT/" \; 2>/dev/null
+# 游戏日志（同名的旧日志会被改名成 ApexDrift-backup-日期.log，所以按时间收）
+mkdir -p "$OUT/游戏日志"
+find "$HOME/Library/Logs/ApexDrift" -name "*.log" -newer "$MARK" -exec cp {} "$OUT/游戏日志/" \; 2>/dev/null
 rm -f "$MARK"
 
 # 汇总表：plutil 能直接读 JSON
