@@ -86,7 +86,11 @@ FString FApexGraphicsSettingsManager::GetTierLabel(EApexGraphicsTier Tier)
 {
 	switch (Tier)
 	{
+#if PLATFORM_MAC
+	case EApexGraphicsTier::Performance: return TEXT("流畅（接近移动版）");
+#else
 	case EApexGraphicsTier::Performance: return TEXT("极速");
+#endif
 	case EApexGraphicsTier::Balanced:    return TEXT("均衡（推荐）");
 	case EApexGraphicsTier::Quality:     return TEXT("高画质");
 #if PLATFORM_MAC
@@ -103,7 +107,7 @@ FString FApexGraphicsSettingsManager::GetTierDescription(EApexGraphicsTier Tier)
 	switch (Tier)
 	{
 #if PLATFORM_MAC
-	case EApexGraphicsTier::Performance: return TEXT("关闭全局光照追踪，保留高质量贴图与阴影。M1、M2 等基础款芯片推荐。");
+	case EApexGraphicsTier::Performance: return TEXT("关掉全局光照、反射和虚拟阴影，阴影和后期接近移动版，画面最简单、最流畅。Mac 默认用这一档。");
 	case EApexGraphicsTier::Cinematic:   return TEXT("最高精度的全局光照与反射、最远的细节（Mac 版暂时没有硬件光线追踪），用于截图与欣赏。");
 #else
 	case EApexGraphicsTier::Performance: return TEXT("关闭全局光照追踪，保留高质量贴图与阴影。适合 165–240Hz 竞速。");
@@ -160,11 +164,17 @@ void FApexGraphicsSettingsManager::ApplyAllSettings(UWorld* World, const UApexDr
 
 void FApexGraphicsSettingsManager::ApplyGraphicsTier(UWorld* World, EApexGraphicsTier Tier)
 {
+	// Mac 的极速档是“流畅（接近移动版）”：在极速的基础上再关掉虚拟阴影（改用 1 级普通阴影）、屏幕空间反射、
+	// 环境光遮蔽 / 景深等后期，缩短视距。Mac 没有 Nanite，几千棵树和道具都走普通网格，虚拟阴影和全套后期最吃力。
+	// 其他平台加 -ApexMobileLike 也能用这一套（在 Windows 上对比画面和耗时）。
+	static const bool bMobileArg = FParse::Param(FCommandLine::Get(), TEXT("ApexMobileLike"));
+	const bool bMobileLike = Tier == EApexGraphicsTier::Performance && (PLATFORM_MAC || bMobileArg);
+
 	// 各项独立给档：贴图始终高，阴影/GI/反射按档位走
 	int32 Base = 2, Shadow = 2, GI = 1, Refl = 2, Post = 2, Foliage = 2;
 	switch (Tier)
 	{
-	case EApexGraphicsTier::Performance: Base = 1; Shadow = 1; GI = 0; Refl = 0; Post = 1; Foliage = 1; break;
+	case EApexGraphicsTier::Performance: Base = 1; Shadow = 1; GI = 0; Refl = 0; Post = bMobileLike ? 0 : 1; Foliage = 1; break;
 	case EApexGraphicsTier::Balanced:    Base = 2; Shadow = 2; GI = 1; Refl = 1; Post = 2; Foliage = 2; break;
 	case EApexGraphicsTier::Quality:     Base = 2; Shadow = 2; GI = 2; Refl = 2; Post = 2; Foliage = 3; break;
 	case EApexGraphicsTier::Cinematic:   Base = 3; Shadow = 3; GI = 3; Refl = 3; Post = 3; Foliage = 3; break;
@@ -187,6 +197,8 @@ void FApexGraphicsSettingsManager::ApplyGraphicsTier(UWorld* World, EApexGraphic
 
 	SetCVarInt(TEXT("r.AntiAliasingMethod"), 4); // TSR
 	SetCVarInt(TEXT("r.Shadow.Virtual.Cache"), 1);
+	// 虚拟阴影由工程设置打开，不归画质组管：流畅档关掉（改用画质组 1 的普通级联阴影），其余档位开着
+	SetCVarInt(TEXT("r.Shadow.Virtual.Enable"), bMobileLike ? 0 : 1);
 
 	const bool bCinematic = (Tier == EApexGraphicsTier::Cinematic);
 	const bool bQuality = (Tier == EApexGraphicsTier::Quality);
@@ -206,7 +218,7 @@ void FApexGraphicsSettingsManager::ApplyGraphicsTier(UWorld* World, EApexGraphic
 	SetCVarInt(TEXT("r.Lumen.Reflections.DownsampleFactor"), bCinematic ? 1 : 2);
 	SetCVarFloat(TEXT("r.Lumen.Reflections.MaxRoughnessToTrace"), bCinematic ? 0.55f : (bQuality ? 0.35f : 0.22f));
 	SetCVarInt(TEXT("r.Lumen.TranslucencyReflections.FrontLayer.Enable"), bCinematic ? 1 : 0);
-	SetCVarInt(TEXT("r.SSR.Quality"), bPerf ? 2 : 3);
+	SetCVarInt(TEXT("r.SSR.Quality"), bMobileLike ? 0 : (bPerf ? 2 : 3));
 
 	// 阴影：虚拟阴影贴图的光线数量
 	SetCVarInt(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), bCinematic ? 8 : (bQuality ? 4 : 2));
@@ -221,7 +233,7 @@ void FApexGraphicsSettingsManager::ApplyGraphicsTier(UWorld* World, EApexGraphic
 
 	// Nanite 像素误差：均衡 1.2px，极速 1.8px
 	SetCVarFloat(TEXT("r.Nanite.MaxPixelsPerEdge"), bCinematic ? 1.0f : (bQuality ? 1.0f : (bPerf ? 1.8f : 1.25f)));
-	SetCVarFloat(TEXT("r.ViewDistanceScale"), bCinematic ? 1.5f : (bPerf ? 0.8f : 1.0f));
+	SetCVarFloat(TEXT("r.ViewDistanceScale"), bCinematic ? 1.5f : (bMobileLike ? 0.6f : (bPerf ? 0.8f : 1.0f)));
 
 	// TSR：历史分辨率 100%，避免 200% 历史的额外开销
 	SetCVarFloat(TEXT("r.TSR.History.ScreenPercentage"), bCinematic ? 200.0f : 100.0f);

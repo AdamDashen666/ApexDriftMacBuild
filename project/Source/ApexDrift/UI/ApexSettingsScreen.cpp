@@ -87,6 +87,9 @@ void SApexSettings::Construct(const FArguments& InArgs)
 		}
 		Tier.Get = [](const UApexDriftSaveGame& S) { return static_cast<int32>(S.GraphicsTier); };
 		Tier.Set = [](UApexDriftSaveGame& S, int32 V) { S.GraphicsTier = static_cast<EApexGraphicsTier>(V); };
+#if PLATFORM_MAC
+		Tier.DefaultChoice = 0;   // Mac 恢复默认回到“流畅（接近移动版）”
+#endif
 
 #if PLATFORM_WINDOWS
 		FRow& Up = Pg.Rows.AddDefaulted_GetRef();

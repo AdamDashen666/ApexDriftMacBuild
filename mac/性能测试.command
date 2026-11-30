@@ -54,7 +54,7 @@ touch "$MARK"
 
 tier_name() {
   case "$1" in
-    0) echo "极速" ;;
+    0) echo "流畅" ;;
     1) echo "均衡" ;;
     2) echo "高画质" ;;
     3) echo "电影级" ;;
@@ -62,18 +62,18 @@ tier_name() {
 }
 
 # 每一项：地图 画质档 秒数 截图间隔 [超分：不写 = 按设置（默认 MetalFX），0 = TSR]
-DEFAULT_RUNS="TrainingPark 1 90 60
-FujiSakura 1 90 60
-FujiSakura 1 90 60 0
-MomijiTouge 1 90 60
-KuroshioCircuit 1 90 60
-FujiSakura 0 60 45
+DEFAULT_RUNS="TrainingPark 0 90 60
+FujiSakura 0 90 60
+FujiSakura 0 90 60 0
+MomijiTouge 0 90 60
+KuroshioCircuit 0 90 60
+FujiSakura 1 60 45
 FujiSakura 2 60 45
 FujiSakura 3 60 45"
 RUNS="${APEX_PERF_RUNS:-$DEFAULT_RUNS}"
 TOTAL=$(echo "$RUNS" | wc -l | tr -d ' ')
 
-echo "开始测试，共 ${TOTAL} 项，约 15 分钟。测试期间请别碰鼠标和键盘。"
+echo "开始测试，共 ${TOTAL} 项，约 16 分钟。测试期间请别碰鼠标和键盘。"
 echo "插着电源测更准；想中途停止，在这个窗口按 Control+C。"
 echo
 N=0

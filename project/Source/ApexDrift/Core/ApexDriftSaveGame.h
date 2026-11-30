@@ -112,6 +112,10 @@ public:
 	UPROPERTY()
 	FString NetPlayerName;
 
+	/** Mac：第一次启动时已经把画质换成“流畅（接近移动版）”+ MetalFX（之后玩家怎么改都不再动） */
+	UPROPERTY()
+	int32 MacFastPresetVersion = 0;
+
 	int32 GetWeatherForMap(FName MapId) const
 	{
 		const int32* V = MapWeather.Find(MapId);
