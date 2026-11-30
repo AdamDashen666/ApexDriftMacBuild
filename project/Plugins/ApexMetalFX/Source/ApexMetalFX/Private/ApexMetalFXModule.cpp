@@ -86,7 +86,7 @@ namespace ApexMetalFX
 	// ---------------------------------------------------------------- 崩溃保险
 	static FString GuardPath() { return FPaths::ProjectSavedDir() / TEXT("ApexMetalFX.guard"); }
 	static FString CrashedPath() { return FPaths::ProjectSavedDir() / TEXT("ApexMetalFX.crashed"); }
-	static FString BuildTag() { return FString::Printf(TEXT("%s %s"), FApp::GetBuildDate(), FApp::GetBuildVersion()); }
+	static FString BuildTag() { return FString::Printf(TEXT("%s %s"), *FApp::GetBuildDate(), FApp::GetBuildVersion()); }
 	static std::atomic<bool> GGuardWritten{ false };
 	static std::atomic<int32> GGoodFrames{ 0 };
 
