@@ -128,6 +128,16 @@ void SApexSettings::Construct(const FArguments& InArgs)
 			return ApexNeuralRendering::GetSettings().bEnabled ? FString() : FString(TEXT("开启 DLSS 5 神经渲染后可调"));
 		};
 		NrPasses.DynDesc = NeuralRenderingPassesDesc;
+#elif PLATFORM_MAC
+		FRow& Up = Pg.Rows.AddDefaulted_GetRef();
+		Up.Name = TEXT("超分技术");
+		Up.Desc = TEXT("用哪种技术把渲染分辨率还原到屏幕分辨率");
+		Up.Detail = TEXT("Apple MetalFX 是苹果芯片自带的超分，比 TSR 省电、帧率更高，动态分辨率也能压得更低；画面有问题时换回 TSR。系统太旧（macOS 14.4 以前）或不支持时自动用 TSR。");
+		Up.Options = { TEXT("TSR（引擎自带）"), TEXT("Apple MetalFX") };
+		Up.OptionDescs = { TEXT("画面最稳，比较吃显卡"), TEXT("苹果芯片专用，推荐") };
+		Up.Get = [](const UApexDriftSaveGame& S) { return (S.UpscalerIndex == 1 && FGfx::IsMetalFXAvailable()) ? 1 : 0; };
+		Up.Set = [](UApexDriftSaveGame& S, int32 V) { S.UpscalerIndex = V; };
+		Up.DisabledWhy = [](const UApexDriftSaveGame&) { return FGfx::IsMetalFXAvailable() ? FString() : FString(TEXT("这台 Mac 不支持 MetalFX（或上次用它时出错，已自动改回 TSR）")); };
 #endif
 
 		FRow& Tsr = Pg.Rows.AddDefaulted_GetRef();
@@ -135,6 +145,8 @@ void SApexSettings::Construct(const FArguments& InArgs)
 		Tsr.Desc = TEXT("降低渲染分辨率换取帧率，再超分还原");
 #if PLATFORM_WINDOWS
 		Tsr.Detail = TEXT("先用较低的分辨率渲染，再用 TSR 或 DLSS（见“超分技术”）还原到屏幕分辨率。");
+#elif PLATFORM_MAC
+		Tsr.Detail = TEXT("先用较低的分辨率渲染，再用 TSR 或 MetalFX（见“超分技术”）还原到屏幕分辨率。");
 #else
 		Tsr.Detail = TEXT("先用较低的分辨率渲染，再用 TSR 还原到屏幕分辨率。");
 #endif

@@ -61,9 +61,10 @@ tier_name() {
   esac
 }
 
-# 每一项：地图 画质档 秒数 截图间隔
+# 每一项：地图 画质档 秒数 截图间隔 [超分：不写 = 按设置（默认 MetalFX），0 = TSR]
 DEFAULT_RUNS="TrainingPark 1 90 60
 FujiSakura 1 90 60
+FujiSakura 1 90 60 0
 MomijiTouge 1 90 60
 KuroshioCircuit 1 90 60
 FujiSakura 0 60 45
@@ -72,17 +73,19 @@ FujiSakura 3 60 45"
 RUNS="${APEX_PERF_RUNS:-$DEFAULT_RUNS}"
 TOTAL=$(echo "$RUNS" | wc -l | tr -d ' ')
 
-echo "开始测试，共 ${TOTAL} 项，约 13 分钟。测试期间请别碰鼠标和键盘。"
+echo "开始测试，共 ${TOTAL} 项，约 15 分钟。测试期间请别碰鼠标和键盘。"
 echo "插着电源测更准；想中途停止，在这个窗口按 Control+C。"
 echo
 N=0
-echo "$RUNS" | while read -r MAP TIER SECS SHOT; do
+echo "$RUNS" | while read -r MAP TIER SECS SHOT UPS; do
   N=$((N + 1))
   LABEL="macperf_${MAP}_t${TIER}"
-  echo "[${N}/${TOTAL}] ${MAP}，画质 $(tier_name "$TIER")，${SECS} 秒……"
+  UPARG=""
+  if [ "${UPS}" = "0" ]; then LABEL="${LABEL}_tsr"; UPARG="-ApexUpscaler=0"; fi
+  echo "[${N}/${TOTAL}] ${MAP}，画质 $(tier_name "$TIER")${UPARG:+，超分 TSR}，${SECS} 秒……"
   T0=$(date +%s)
   "$BIN" -ApexBench -ApexBenchAuto -ApexBenchSecs="${SECS}" -ApexBenchShots="${SHOT}" \
-    -ApexMap="${MAP}" -ApexTier="${TIER}" -ApexBenchLabel="${LABEL}" $EXTRA </dev/null >/dev/null 2>&1 &
+    -ApexMap="${MAP}" -ApexTier="${TIER}" -ApexBenchLabel="${LABEL}" $UPARG $EXTRA </dev/null >/dev/null 2>&1 &
   P=$!
   LIMIT=$((SECS + 180))
   i=0
@@ -108,14 +111,14 @@ rm -f "$MARK"
 
 # 汇总表：plutil 能直接读 JSON
 SUM="$OUT/结果汇总.txt"
-printf '%-16s %-10s %-11s %8s %8s %8s %10s\n' "地图" "画质" "渲染尺寸" "平均帧率" "1%低帧" "GPU毫秒" "分辨率比例" > "$SUM"
+printf '%-16s %-10s %-26s %-11s %8s %8s %8s %10s\n' "地图" "画质" "超分" "渲染尺寸" "平均帧率" "1%低帧" "GPU毫秒" "分辨率比例" > "$SUM"
 for f in "$OUT"/macperf_*.json; do
   [ -f "$f" ] || continue
   B=$(basename "$f" .json)
-  MAP=$(echo "$B" | sed -E 's/^macperf_(.*)_t[0-9]$/\1/')
-  TIER=$(echo "$B" | sed -E 's/.*_t([0-9])$/\1/')
+  MAP=$(echo "$B" | sed -E 's/^macperf_(.*)_t[0-9](_tsr)?$/\1/')
+  TIER=$(echo "$B" | sed -E 's/.*_t([0-9])(_tsr)?$/\1/')
   get() { plutil -extract "$1" raw -o - "$f" 2>/dev/null || echo "-"; }
-  printf '%-16s %-10s %-11s %8s %8s %8s %10s\n' "$MAP" "$(tier_name "$TIER")" "$(get viewport)" "$(get avgFps)" "$(get low1Fps)" "$(get avgGpuMs)" "$(get avgResFraction)" >> "$SUM"
+  printf '%-16s %-10s %-26s %-11s %8s %8s %8s %10s\n' "$MAP" "$(tier_name "$TIER")" "$(get upscaler)" "$(get viewport)" "$(get avgFps)" "$(get low1Fps)" "$(get avgGpuMs)" "$(get avgResFraction)" >> "$SUM"
 done
 COUNT=$(ls "$OUT"/macperf_*.json 2>/dev/null | wc -l | tr -d ' ')
 

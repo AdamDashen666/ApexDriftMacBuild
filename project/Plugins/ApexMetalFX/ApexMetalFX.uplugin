@@ -1,0 +1,20 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Apex MetalFX",
+	"Description": "Apple MetalFX 时域超分接入（只在 Mac / Apple 芯片上启用），接在 UE 的第三方时域超分接口上，代替 TSR。",
+	"Category": "Rendering",
+	"CreatedBy": "APEX DRIFT",
+	"CanContainContent": false,
+	"EnabledByDefault": true,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "ApexMetalFX",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit",
+			"PlatformAllowList": [ "Mac" ]
+		}
+	]
+}

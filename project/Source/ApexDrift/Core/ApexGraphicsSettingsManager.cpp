@@ -274,14 +274,33 @@ bool FApexGraphicsSettingsManager::IsDLSSAvailable()
 	return Var && Var->GetInt() == 1;
 }
 
+bool FApexGraphicsSettingsManager::IsMetalFXAvailable()
+{
+	// 插件 ApexMetalFX 初始化完会把它设成 1；Windows 版、不支持 MetalFX 的 Mac 没有这个变量或是 0
+	const IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ApexMetalFX.Available"));
+	return Var && Var->GetInt() == 1;
+}
+
 void FApexGraphicsSettingsManager::ApplyUpscaler(int32 UpscalerIndex, EApexTSRMode Mode)
 {
-	// 跑分时 -ApexDLSS=0/1 临时换超分，不改存档
+	// 跑分时 -ApexUpscaler=0/1（或老写法 -ApexDLSS=0/1）临时换超分，不改存档
 	int32 Arg = -1;
-	if (FParse::Value(FCommandLine::Get(), TEXT("ApexDLSS="), Arg))
+	if (FParse::Value(FCommandLine::Get(), TEXT("ApexUpscaler="), Arg) || FParse::Value(FCommandLine::Get(), TEXT("ApexDLSS="), Arg))
 	{
 		UpscalerIndex = Arg != 0 ? 1 : 0;
 	}
+
+#if PLATFORM_MAC
+	// MetalFX 比 TSR 省，而且放大质量更好：动态分辨率允许压得更低（不低于它支持的最大放大倍数，最多 2.5 倍）
+	const bool bMetalFX = UpscalerIndex == 1 && IsMetalFXAvailable();
+	SetCVarInt(TEXT("r.ApexMetalFX.Enable"), bMetalFX ? 1 : 0);
+	if (bMetalFX && Mode == EApexTSRMode::AutoDynamic)
+	{
+		const IConsoleVariable* MinFraction = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ApexMetalFX.MinFraction"));
+		const float MinPct = FMath::Max(40.0f, (MinFraction ? MinFraction->GetFloat() : 0.5f) * 100.0f);
+		SetCVarFloat(TEXT("r.DynamicRes.MinScreenPercentage"), MinPct);
+	}
+#endif
 	const bool bDLSS = UpscalerIndex == 1 && IsDLSSAvailable();
 
 	// 渲染分辨率仍由屏幕百分比 / 动态分辨率决定；模式只决定 DLSS 用哪套模型。

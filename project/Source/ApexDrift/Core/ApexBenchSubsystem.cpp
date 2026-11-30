@@ -1161,6 +1161,14 @@ void UApexBenchSubsystem::Finish()
 	const bool bDlss = DlssAvail && DlssOn && DlssAvail->GetInt() == 1 && DlssOn->GetInt() != 0;
 	FString Upscaler = bDlss ? FString::Printf(TEXT("DLSS mode %d"), DlssMode ? DlssMode->GetInt() : -1)
 		: FString::Printf(TEXT("TSR (DLSS available %d)"), DlssAvail ? DlssAvail->GetInt() : -2);
+#if PLATFORM_MAC
+	{
+		const IConsoleVariable* MfxAvail = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ApexMetalFX.Available"));
+		const IConsoleVariable* MfxOn = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ApexMetalFX.Enable"));
+		const bool bMfx = MfxAvail && MfxOn && MfxAvail->GetInt() == 1 && MfxOn->GetInt() != 0;
+		Upscaler = bMfx ? FString(TEXT("MetalFX")) : FString::Printf(TEXT("TSR (MetalFX available %d)"), MfxAvail ? MfxAvail->GetInt() : -2);
+	}
+#endif
 #if PLATFORM_WINDOWS
 	{
 		// DLSS 5（OptiScaler-NR）：现在实际的开关（启动值 + 本局快捷键切换）和启动时的次数；以 OptiScaler.log 为准
